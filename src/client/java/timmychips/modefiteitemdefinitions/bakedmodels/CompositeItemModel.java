@@ -17,89 +17,87 @@ import org.jetbrains.annotations.Nullable;
 import timmychips.modefiteitemdefinitions.property.resolver.ResolveRecursive;
 import timmychips.modefiteitemdefinitions.property.type.codec.ItemModelDefinition;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
 public class CompositeItemModel implements BakedModel {
 
-    private final List<ItemModelDefinition> modelParts;
-    private final ModelTransformationMode renderMode;
-    private final ItemStack stack;
-    private final LivingEntity entity;
+    private final List<BakedModel> resolvedModels;
 
     public CompositeItemModel(List<ItemModelDefinition> modelDefinitions, ModelTransformationMode renderMode, ItemStack stack, LivingEntity entity) {
-        this.modelParts = modelDefinitions;
-        this.renderMode = renderMode;
-        this.stack = stack;
-        this.entity = entity;
+        List<BakedModel> list = new ArrayList<>(modelDefinitions.size());
+        BakedModel missing = null;
+        for (int i = 0; i < modelDefinitions.size(); i++) {
+            BakedModel resolved = ResolveRecursive.resolveRaw(modelDefinitions.get(i), renderMode, stack, entity);
+            if (resolved == null) {
+                if (missing == null) missing = ResolveRecursive.getMissingModel();
+                resolved = missing;
+            }
+            list.add(resolved);
+        }
+        this.resolvedModels = list;
     }
 
-    // Return list of models from this instance
+    // Return cached list of models from this instance
     public List<BakedModel> getModels() {
-        return modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .toList();
+        return this.resolvedModels;
     }
 
     // Get quads for each model part
     @Override
     public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction face, Random random) {
-        return modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .flatMap(baked -> baked.getQuads(state, face, random).stream())
-                .toList();
+        List<BakedQuad> out = new ArrayList<>();
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            out.addAll(resolvedModels.get(i).getQuads(state, face, random));
+        }
+        return out;
     }
 
     @Override
     public boolean useAmbientOcclusion() {
-        return modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .anyMatch(BakedModel::useAmbientOcclusion);
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            if (resolvedModels.get(i).useAmbientOcclusion()) return true;
+        }
+        return false;
     }
 
     @Override
     public boolean hasDepth() {
-        return modelParts.stream().map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .anyMatch(BakedModel::hasDepth);
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            if (resolvedModels.get(i).hasDepth()) return true;
+        }
+        return false;
     }
 
     @Override
     public boolean isSideLit() {
-        return modelParts.stream().map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .anyMatch(BakedModel::isSideLit);
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            if (resolvedModels.get(i).isSideLit()) return true;
+        }
+        return false;
     }
 
     @Override
     public boolean isBuiltin() {
-        return modelParts.stream().map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .anyMatch(BakedModel::isBuiltin);
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            if (resolvedModels.get(i).isBuiltin()) return true;
+        }
+        return false;
     }
 
     @Override
     public Sprite getParticleSprite() {
-        return modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .findFirst() // pick the first resolved model
-                .map(BakedModel::getParticleSprite)
-                .orElse(MinecraftClient.getInstance().getBakedModelManager().getMissingModel().getParticleSprite());
+        if (!resolvedModels.isEmpty()) {
+            return resolvedModels.get(0).getParticleSprite();
+        }
+        return MinecraftClient.getInstance().getBakedModelManager().getMissingModel().getParticleSprite();
     }
 
     @Override
     public ModelTransformation getTransformation() {
-        List<BakedModel> children = modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .toList();
-
-        for (BakedModel part : children) {
-            return part.getTransformation();
+        if (!resolvedModels.isEmpty()) {
+            return resolvedModels.get(0).getTransformation();
         }
         return ModelTransformation.NONE;
     }
@@ -107,12 +105,10 @@ public class CompositeItemModel implements BakedModel {
     // Get item overrides; doesn't matter too much though since we're replacing the item override system
     @Override
     public ModelOverrideList getOverrides() {
-        return modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .findFirst()
-                .map(BakedModel::getOverrides)
-                .orElse(ModelOverrideList.EMPTY);
+        if (!resolvedModels.isEmpty()) {
+            return resolvedModels.get(0).getOverrides();
+        }
+        return ModelOverrideList.EMPTY;
     }
 
     @Override
@@ -123,9 +119,8 @@ public class CompositeItemModel implements BakedModel {
     // Emit item quads for each model part
     @Override
     public void emitItemQuads(ItemStack stack, Supplier<Random> randomSupplier, RenderContext context) {
-        modelParts.stream()
-                .map(part -> ResolveRecursive.resolve(part, renderMode, stack, entity)
-                        .orElse(ResolveRecursive.getMissingModel()))
-                .forEach(baked -> baked.emitItemQuads(stack, randomSupplier, context));
+        for (int i = 0; i < resolvedModels.size(); i++) {
+            resolvedModels.get(i).emitItemQuads(stack, randomSupplier, context);
+        }
     }
 }

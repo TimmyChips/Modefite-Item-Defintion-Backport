@@ -70,9 +70,14 @@ public class ItemModelTypes {
             return definitions.containsKey(id);
         }
 
+        public static boolean isInvalid(Identifier id) {
+            return !INVALID_MODEL_TYPES.isEmpty() && INVALID_MODEL_TYPES.contains(id);
+        }
+
         public static void clear() {
             INVALID_MODEL_TYPES.clear();
             definitions.clear();
+            rootDefinitions.clear();
         }
 
         public static Set<Identifier> getAllModelDependencies() {

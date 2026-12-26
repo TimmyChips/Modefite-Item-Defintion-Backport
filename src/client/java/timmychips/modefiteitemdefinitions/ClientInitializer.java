@@ -8,12 +8,14 @@ import com.mojang.serialization.JsonOps;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.registry.Registries;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import timmychips.modefiteitemdefinitions.property.registry.ConditionPropertyRegistry;
 import timmychips.modefiteitemdefinitions.property.registry.RangePropertyRegistry;
 import timmychips.modefiteitemdefinitions.property.registry.SelectPropertyRegistry;
+import timmychips.modefiteitemdefinitions.property.resolver.ResolveRecursive;
 import timmychips.modefiteitemdefinitions.property.type.codec.ItemModelDefinition;
 import timmychips.modefiteitemdefinitions.property.type.codec.ItemModelRootDefinition;
 import timmychips.modefiteitemdefinitions.property.type.ItemModelTypes;
@@ -34,7 +36,19 @@ public class ClientInitializer implements ClientModInitializer {
     private static final String SWAP_ANIMATION_SCALE = "swap_animation_scale"; // Not currently used/functioning
 
     private static void registerResources(String folderName, ResourceManager manager) {
+        int prefixLen = folderName.length() + 1;
+        int suffixLen = ".json".length();
         for (Identifier id : manager.findResources(folderName, path -> path.getPath().endsWith(".json")).keySet()) {
+            String path = id.getPath();
+            if (path.length() <= prefixLen + suffixLen) continue;
+            String cleanPath = path.substring(prefixLen, path.length() - suffixLen);
+            Identifier itemId = new Identifier(id.getNamespace(), cleanPath);
+
+            // Skip item definitions for items/mods that are not registered in this instance
+            if (!Registries.ITEM.containsId(itemId)) {
+                continue;
+            }
+
             try (InputStream stream = manager.getResource(id).get().getInputStream()) {
                 JsonElement json = JsonParser.parseReader(new InputStreamReader(stream));
 
@@ -51,10 +65,6 @@ public class ClientInitializer implements ClientModInitializer {
                     ItemModelTypes.CODEC.decode(JsonOps.INSTANCE, modelElement)
                             .resultOrPartial(error -> LOGGER.warn("Failed to decode model definition for {}: {}", id, error))
                             .ifPresent(pair -> {
-                                // Clean up path to match item ID (remove "items/" and ".json")
-                                String cleanPath = id.getPath().substring((folderName + "/").length(), id.getPath().length() - ".json".length());
-                                Identifier itemId = new Identifier(id.getNamespace(), cleanPath);
-
                                 ItemModelDefinition definition = pair.getFirst();
                                 ItemModelRootDefinition rootDef = new ItemModelRootDefinition(definition, handAnimationOnSwap, oversizedInGui, swapAnimationScale);
 
@@ -85,6 +95,7 @@ public class ClientInitializer implements ClientModInitializer {
 			ResourceManager manager = MinecraftClient.getInstance().getResourceManager();
 
 			ItemModelTypes.Registry.clear();
+			ResolveRecursive.WARNED_MODELS.clear();
 			RangePropertyRegistry.init();
 			ConditionPropertyRegistry.init();
 			SelectPropertyRegistry.init();
