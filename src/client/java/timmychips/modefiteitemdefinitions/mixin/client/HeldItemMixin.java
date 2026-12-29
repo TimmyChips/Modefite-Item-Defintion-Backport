@@ -7,7 +7,6 @@ import net.minecraft.client.render.*;
 import net.minecraft.client.render.item.BuiltinModelItemRenderer;
 import net.minecraft.client.render.item.ItemRenderer;
 import net.minecraft.client.render.model.BakedModel;
-import net.minecraft.client.render.model.BakedModelManager;
 import net.minecraft.client.render.model.json.ModelTransformationMode;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.LivingEntity;
@@ -16,7 +15,6 @@ import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.math.MatrixUtil;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,10 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import timmychips.modefiteitemdefinitions.bakedmodels.CompositeItemModel;
 import timmychips.modefiteitemdefinitions.property.type.ItemModelTypes;
 import java.util.List;
-import java.util.Optional;
 
-import static timmychips.modefiteitemdefinitions.comp.MatrixStackAddon.copy;
-import static timmychips.modefiteitemdefinitions.property.resolver.ItemModelResolver.resolveModel;
+import static timmychips.modefiteitemdefinitions.property.resolver.ItemModelResolver.resolveModelRaw;
 
 // Mixin injects into target ItemRenderer vanilla class
 @Environment(EnvType.CLIENT)
@@ -98,13 +94,6 @@ public abstract class HeldItemMixin {
                             VertexConsumer vertexConsumer;
 
                             vertexConsumer = getDirectItemGlintConsumer(vertexConsumers, renderLayer, true, stack.hasGlint());
-
-                            MatrixStack.Entry entry = copy(matrices.peek());
-                            if (renderMode == ModelTransformationMode.GUI) {
-                                MatrixUtil.scale(entry.getPositionMatrix(), 0.5F);
-                            } else if (renderMode.isFirstPerson()) {
-                                MatrixUtil.scale(entry.getPositionMatrix(), 0.75F);
-                            }
 
                             this.renderBakedItemModel(modelPart, stack, light, overlay, matrices, vertexConsumer);
                         }
@@ -190,23 +179,16 @@ public abstract class HeldItemMixin {
     // Get custom model from BakedModelManger's getModel from id (which is needed since we loaded the models with ModelLoadingPlugin)
     @Unique
     private static BakedModel getCustomModel(ItemStack stack, LivingEntity entity, ModelTransformationMode mode) {
-
-        BakedModelManager missingModelManager = MinecraftClient.getInstance().getBakedModelManager();
+        Identifier itemId = Registries.ITEM.getId(stack.getItem());
 
         // If item's items model definition has an invalid model type, returns missing item model
-        for (Identifier id : ItemModelTypes.Registry.INVALID_MODEL_TYPES) {
-            if (Registries.ITEM.getId(stack.getItem()).equals(id)) { // Checks if INVALID_TYPES Set contains item id
-                return missingModelManager.getMissingModel(); // Item renders as Missing Model
-            }
+        if (ItemModelTypes.Registry.isInvalid(itemId)) {
+            return MinecraftClient.getInstance().getBakedModelManager().getMissingModel();
         }
 
         if (mode == null) mode = ModelTransformationMode.GUI;
 
-        Optional<BakedModel> maybeModel = resolveModel(Registries.ITEM.getId(stack.getItem()), mode, stack, entity);
-        if (maybeModel != null && maybeModel.isPresent()) {
-            return maybeModel.get();
-        }
-        return null;
+        return resolveModelRaw(itemId, mode, stack, entity);
     }
 }
 

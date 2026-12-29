@@ -44,6 +44,9 @@ public class UseKeyTracker {
                     ItemStack defaultStack = itemUsed.getItem().getDefaultStack();
                     itemMap.put(user, new PlayerHeldItem(defaultStack));
                 }
+            } else if (!itemMap.isEmpty()) {
+                itemMap.clear();
+                itemUsed = ItemStack.EMPTY;
             }
         });
 

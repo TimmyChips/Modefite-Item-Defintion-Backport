@@ -22,6 +22,8 @@ import java.util.function.Supplier;
  * <p>Returns empty list of quads so it doesn't render anything
  */
 public class EmptyItemModel implements BakedModel {
+    public static final EmptyItemModel INSTANCE = new EmptyItemModel();
+
     @Override
     public List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction face, Random random) {
         return List.of();
